@@ -1,0 +1,61 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: update-env-repo
+  namespace: ci
+  labels:
+    app.kubernetes.io/part-of: gitops-platform
+spec:
+  description: >-
+    Étape clé du GitOps : la CI ne déploie rien elle-même. Elle met à jour le tag
+    d'image dans le dépôt "env" et pousse un commit. ArgoCD détecte ce commit et
+    synchronise le cluster.
+  params:
+    - name: env-repo-url
+      type: string
+      description: "URL HTTPS du dépôt env, ex : https://github.com/moi/gitops-env.git"
+    - name: values-file
+      type: string
+      default: envs/dev/values.yaml
+    - name: tag
+      type: string
+  steps:
+    - name: bump-tag
+      image: docker.io/library/alpine:3.20
+      env:
+        - name: GIT_USER
+          valueFrom:
+            secretKeyRef:
+              name: git-credentials
+              key: username
+        - name: GIT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: git-credentials
+              key: token
+      script: |
+        #!/bin/sh
+        set -eu
+        apk add --no-cache git >/dev/null
+
+        # Injecte les identifiants dans l'URL HTTPS sans les afficher dans les logs
+        REPO_URL=$(echo "$(params.env-repo-url)" | sed "s#https://#https://${GIT_USER}:${GIT_TOKEN}@#")
+        git clone --quiet "$REPO_URL" /tmp/env
+        cd /tmp/env
+
+        FILE="$(params.values-file)"
+        NEW_TAG="$(params.tag)"
+        echo "Mise à jour de $FILE -> tag $NEW_TAG"
+        sed -i "s/^\([[:space:]]*tag:\).*/\1 \"${NEW_TAG}\"/" "$FILE"
+        grep -n "tag:" "$FILE"
+
+        if git diff --quiet; then
+          echo "Tag déjà à jour, rien à commiter."
+          exit 0
+        fi
+
+        git config user.name  "tekton-ci"
+        git config user.email "tekton-ci@gitops.local"
+        git commit -am "ci: demo-api ${NEW_TAG} -> $(dirname "$FILE")"
+        git push --quiet origin HEAD
+        echo "Commit poussé : ArgoCD va synchroniser."

@@ -1,0 +1,34 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: git-clone
+  namespace: ci
+  labels:
+    app.kubernetes.io/part-of: gitops-platform
+spec:
+  description: Clone le dépôt "app" et renvoie le SHA court du commit (utilisé comme tag d'image).
+  params:
+    - name: url
+      type: string
+    - name: revision
+      type: string
+      default: main
+  workspaces:
+    - name: source
+  results:
+    - name: commit
+      description: SHA court du commit cloné
+  steps:
+    - name: clone
+      image: docker.io/library/alpine:3.20
+      script: |
+        #!/bin/sh
+        set -eu
+        apk add --no-cache git >/dev/null
+        rm -rf "$(workspaces.source.path)/src"
+        git clone "$(params.url)" "$(workspaces.source.path)/src"
+        cd "$(workspaces.source.path)/src"
+        git checkout "$(params.revision)"
+        SHA=$(git rev-parse --short=7 HEAD)
+        echo "Commit cloné : $SHA"
+        printf "%s" "$SHA" > "$(results.commit.path)"

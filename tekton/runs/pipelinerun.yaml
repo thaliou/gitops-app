@@ -1,0 +1,28 @@
+# Lancement manuel de la pipeline (hors synchronisation ArgoCD, car generateName) :
+#   kubectl create -f tekton/runs/pipelinerun.yaml
+#   tkn pipelinerun logs -f -n ci --last
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: demo-api-ci-run-
+  namespace: ci
+spec:
+  pipelineRef:
+    name: demo-api-ci
+  taskRunTemplate:
+    serviceAccountName: tekton-ci
+  params:
+    - name: app-repo-url
+      value: https://github.com/thaliou/gitops-app.git
+    - name: env-repo-url
+      value: https://github.com/thaliou/gitops-env.git
+    - name: revision
+      value: main
+  workspaces:
+    - name: shared
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 1Gi

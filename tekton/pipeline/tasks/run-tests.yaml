@@ -1,0 +1,20 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: run-tests
+  namespace: ci
+  labels:
+    app.kubernetes.io/part-of: gitops-platform
+spec:
+  description: Installe les dépendances et lance les tests unitaires (pytest).
+  workspaces:
+    - name: source
+  steps:
+    - name: pytest
+      image: docker.io/library/python:3.12-slim
+      workingDir: $(workspaces.source.path)/src
+      script: |
+        #!/bin/sh
+        set -eu
+        pip install --no-cache-dir -q -r requirements.txt
+        cd app && python -m pytest -v

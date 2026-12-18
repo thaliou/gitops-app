@@ -1,0 +1,115 @@
+# OPTIONNEL — déclenchement automatique de la pipeline sur "git push" (webhook GitHub).
+# Prérequis : Tekton Triggers installé (scripts/setup.sh --with-triggers) et une URL
+# publique vers l'EventListener (ex : tunnel smee.io / ngrok, car kind est local).
+#   kubectl apply -f tekton/triggers/triggers.yaml
+#   kubectl create secret generic github-webhook-secret -n ci --from-literal=secret=<MON_SECRET>
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tekton-triggers-sa
+  namespace: ci
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tekton-triggers-eventlistener-binding
+  namespace: ci
+subjects:
+  - kind: ServiceAccount
+    name: tekton-triggers-sa
+    namespace: ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tekton-triggers-eventlistener-roles
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tekton-triggers-eventlistener-clusterbinding
+subjects:
+  - kind: ServiceAccount
+    name: tekton-triggers-sa
+    namespace: ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tekton-triggers-eventlistener-clusterroles
+---
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerBinding
+metadata:
+  name: github-push-binding
+  namespace: ci
+spec:
+  params:
+    - name: revision
+      value: $(body.after)
+    - name: app-repo-url
+      value: $(body.repository.clone_url)
+---
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerTemplate
+metadata:
+  name: demo-api-ci-template
+  namespace: ci
+spec:
+  params:
+    - name: revision
+    - name: app-repo-url
+  resourcetemplates:
+    - apiVersion: tekton.dev/v1
+      kind: PipelineRun
+      metadata:
+        generateName: demo-api-ci-webhook-
+        namespace: ci
+      spec:
+        pipelineRef:
+          name: demo-api-ci
+        taskRunTemplate:
+          serviceAccountName: tekton-ci
+        params:
+          - name: app-repo-url
+            value: $(tt.params.app-repo-url)
+          - name: revision
+            value: $(tt.params.revision)
+          - name: env-repo-url
+            value: https://github.com/thaliou/gitops-env.git
+        workspaces:
+          - name: shared
+            volumeClaimTemplate:
+              spec:
+                accessModes: [ReadWriteOnce]
+                resources:
+                  requests:
+                    storage: 1Gi
+---
+apiVersion: triggers.tekton.dev/v1beta1
+kind: EventListener
+metadata:
+  name: github-listener
+  namespace: ci
+spec:
+  serviceAccountName: tekton-triggers-sa
+  triggers:
+    - name: on-push-main
+      interceptors:
+        - ref:
+            name: github
+          params:
+            - name: secretRef
+              value:
+                secretName: github-webhook-secret
+                secretKey: secret
+            - name: eventTypes
+              value: ["push"]
+        - ref:
+            name: cel
+          params:
+            - name: filter
+              value: body.ref == 'refs/heads/main'
+      bindings:
+        - ref: github-push-binding
+      template:
+        ref: demo-api-ci-template
