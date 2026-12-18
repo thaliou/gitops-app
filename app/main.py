@@ -10,7 +10,7 @@ app = Flask(__name__)
 @app.get("/")
 def index():
     return jsonify(
-        message="Bonjour depuis la plateforme GitOps (Tekton + ArgoCD + Gatekeeper)",
+        message="Salut depuis la plateforme GitOps (Tekton + ArgoCD + Gatekeeper)",
         version=os.getenv("APP_VERSION", "dev"),
         environment=os.getenv("APP_ENV", "local"),
         pod=socket.gethostname(),
